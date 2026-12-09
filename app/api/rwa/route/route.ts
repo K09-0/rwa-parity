@@ -8,7 +8,7 @@ const ALLOWED_CONVERTS = new Set(["USD", "EUR", "BTC", "USDT"]);
 /**
  * Agent-Ready Smart Router JSON API
  * Example: GET /api/rwa/route?symbol=GOLD&amount=10000&convert=USD
- * Example: GET /api/rwa/route?rwa_id=3&amount=25000&convert=EUR
+ * Example: GET /api/rwa/route?rwa_id=1&amount=10000&convert=USD
  */
 export async function GET(req: NextRequest) {
   try {
@@ -22,13 +22,26 @@ export async function GET(req: NextRequest) {
     const endpointsUsed: string[] = [];
 
     if (!rwaId && symbol) {
-      const mapRes = await cmcFetch<{
-        rwa_assets?: Array<{ rwa_id: number; symbol: string; has_tokens: boolean }>;
-      }>("/v5/real-world-assets/map?limit=1500", 600);
-      endpointsUsed.push("/v5/real-world-assets/map");
-      const match = (mapRes.data?.rwa_assets || []).find(
-        (a) => a.symbol?.toUpperCase() === symbol && a.has_tokens
-      );
+      let mapItems: Array<{ rwa_id: number; symbol: string; has_tokens?: boolean }> = [];
+      try {
+        const mapRes = await cmcFetch<{
+          rwa_assets?: Array<{ rwa_id: number; symbol: string; has_tokens?: boolean }>;
+        }>("/v5/real-world-assets/map?limit=500", 600);
+        endpointsUsed.push("/v5/real-world-assets/map");
+        mapItems = mapRes.data?.rwa_assets || [];
+      } catch {
+        const fallbackMap = await cmcFetch<{
+          rwa_assets?: Array<{ rwa_id: number; symbol: string; has_tokens?: boolean }>;
+        }>("/v5/real-world-assets/map?limit=100", 600);
+        endpointsUsed.push("/v5/real-world-assets/map");
+        mapItems = fallbackMap.data?.rwa_assets || [];
+      }
+
+      const match =
+        mapItems.find(
+          (a) => a.symbol?.toUpperCase() === symbol && a.has_tokens !== false
+        ) || mapItems.find((a) => a.symbol?.toUpperCase() === symbol);
+
       if (!match) {
         return NextResponse.json(
           { error: "No tokenized RWA found for symbol " + symbol },
@@ -39,17 +52,28 @@ export async function GET(req: NextRequest) {
     }
 
     if (!rwaId) {
-      rwaId = "1"; // Default to Gold for instant browser/curl demo
+      rwaId = "1";
     }
 
-    const quoteRes = await cmcFetch<{ rwa_assets?: RawRwaQuoteAsset[] }>(
-      "/v5/real-world-assets/quotes/latest?rwa_id=" +
-        encodeURIComponent(rwaId) +
-        "&convert=" +
-        convert +
-        "&skip_invalid=true",
-      60
-    );
+    let quoteRes;
+    try {
+      quoteRes = await cmcFetch<{ rwa_assets?: RawRwaQuoteAsset[] }>(
+        "/v5/real-world-assets/quotes/latest?rwa_id=" +
+          encodeURIComponent(rwaId) +
+          "&convert=" +
+          convert +
+          "&skip_invalid=true",
+        60
+      );
+    } catch {
+      quoteRes = await cmcFetch<{ rwa_assets?: RawRwaQuoteAsset[] }>(
+        "/v5/real-world-assets/quotes/latest?rwa_id=" +
+          encodeURIComponent(rwaId) +
+          "&convert=" +
+          convert,
+        60
+      );
+    }
     endpointsUsed.push("/v5/real-world-assets/quotes/latest");
 
     const rawAsset = quoteRes.data?.rwa_assets?.[0];
@@ -85,20 +109,28 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      service: "RWA Parity Smart Router",
-      query: { rwa_id: analyzed.rwa_id, symbol: analyzed.symbol, amount, convert },
-      benchmark_price: analyzed.benchmark_price,
-      spread_pct: analyzed.spread_pct,
-      active_wrappers: analyzed.active_wrappers,
-      ghost_wrappers: analyzed.ghost_wrappers,
-      estimated_savings_vs_worst: analyzed.max_savings_on_amount,
-      recommended_wrapper: analyzed.recommended_wrapper,
-      worst_priced_wrapper: analyzed.worst_wrapper,
-      all_wrappers: analyzed.wrappers,
-      cmc_endpoints_used: endpointsUsed,
-      last_updated: analyzed.last_updated,
-    });
+    return NextResponse.json(
+      {
+        service: "RWA Parity Smart Router",
+        query: { rwa_id: analyzed.rwa_id, symbol: analyzed.symbol, amount, convert },
+        benchmark_price: analyzed.benchmark_price,
+        spread_pct_1to1: analyzed.spread_pct,
+        comparable_wrappers: analyzed.comparable_wrappers,
+        unit_mismatch_wrappers_excluded: analyzed.unit_mismatch_wrappers,
+        ghost_wrappers_excluded: analyzed.ghost_wrappers,
+        estimated_savings_vs_worst: analyzed.max_savings_on_amount,
+        recommended_wrapper: analyzed.recommended_wrapper,
+        worst_priced_wrapper: analyzed.worst_wrapper,
+        all_wrappers: analyzed.wrappers,
+        cmc_endpoints_used: endpointsUsed,
+        last_updated: analyzed.last_updated,
+      },
+      {
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+        },
+      }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Router error";
     return NextResponse.json({ error: message }, { status: 500 });
