@@ -1,0 +1,28 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# env files (NEVER commit API keys)
+.env
+.env*.local
+
+# temporary diagnostic scripts
+check-cmc.mjs
+cmc-rwa-report.json
+setup-rwa-parity.mjs
+
+fix-api.mjs
+
+fix-parity-guard.mjs
