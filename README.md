@@ -1,3 +1,6 @@
+**Live Demo:** https://rwa-parity-omega.vercel.app  
+**Agent JSON API:** https://rwa-parity-omega.vercel.app
+
 # RWA Parity — Live Cross-Issuer Spread Scanner & Wrapper Router
 
 Built for **Build with CMC: API Hackathon Round 2 (Real World Assets Track)**.
