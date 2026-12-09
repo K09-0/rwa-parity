@@ -82,12 +82,28 @@ const ASSET_TYPES = [
 ];
 
 const CONVERTS = ["USD", "EUR", "BTC", "USDT"];
-const AMOUNT_PRESETS = [1000, 10000, 50000, 250000];
+const FIAT_PRESETS = [1000, 10000, 50000, 250000];
+const BTC_PRESETS = [0.1, 0.5, 1, 5];
 
 function fmtMoney(val: number | null, convert: string): string {
   if (val === null || !Number.isFinite(val)) return "—";
+  if (convert === "BTC") {
+    if (Math.abs(val) >= 1000) {
+      return (
+        val.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }) + " BTC"
+      );
+    }
+    if (Math.abs(val) >= 1) return val.toFixed(4) + " BTC";
+    if (Math.abs(val) >= 0.01) return val.toFixed(4) + " BTC";
+    if (Math.abs(val) >= 0.001) return val.toFixed(5) + " BTC";
+    return val.toFixed(6) + " BTC";
+  }
+
   const prefix = convert === "USD" ? "$" : convert === "EUR" ? "€" : "";
-  const suffix = convert === "BTC" || convert === "USDT" ? " " + convert : "";
+  const suffix = convert === "USDT" ? " USDT" : "";
   if (Math.abs(val) >= 1e9) return prefix + (val / 1e9).toFixed(2) + "B" + suffix;
   if (Math.abs(val) >= 1e6) return prefix + (val / 1e6).toFixed(2) + "M" + suffix;
   if (Math.abs(val) >= 1e3)
@@ -142,6 +158,21 @@ export default function RwaTerminal() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchItem[]>([]);
   const [searching, setSearching] = useState(false);
+
+  const activePresets = convert === "BTC" ? BTC_PRESETS : FIAT_PRESETS;
+  const minVisibleSavings = convert === "BTC" ? 0.000001 : 0.01;
+
+  const handleConvertChange = (nextConvert: string) => {
+    if (nextConvert === convert) return;
+    if (nextConvert === "BTC") {
+      setAmount(0.5);
+      setAmountInput("0.5");
+    } else if (convert === "BTC") {
+      setAmount(10000);
+      setAmountInput("10000");
+    }
+    setConvert(nextConvert);
+  };
 
   const loadRadar = useCallback(async (c: string, amt: number) => {
     setLoadingRadar(true);
@@ -268,9 +299,10 @@ export default function RwaTerminal() {
   }, [radar, assetType, sortBy]);
 
   const applyCustomAmount = () => {
-    const parsed = Number(amountInput.replace(/[^0-9.]/g, ""));
+    const parsed = Number(amountInput.replace(",", ".").replace(/[^0-9.]/g, ""));
     if (Number.isFinite(parsed) && parsed > 0) {
       setAmount(parsed);
+      setAmountInput(String(parsed));
     }
   };
 
@@ -488,7 +520,7 @@ export default function RwaTerminal() {
                     SET
                   </button>
                 </div>
-                {AMOUNT_PRESETS.map((preset) => (
+                {activePresets.map((preset) => (
                   <button
                     key={preset}
                     onClick={() => {
@@ -517,7 +549,7 @@ export default function RwaTerminal() {
                 {CONVERTS.map((c) => (
                   <button
                     key={c}
-                    onClick={() => setConvert(c)}
+                    onClick={() => handleConvertChange(c)}
                     className={
                       "border py-2 font-mono text-xs font-bold transition " +
                       (convert === c
@@ -711,7 +743,8 @@ export default function RwaTerminal() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
-                        {asset.max_savings_on_amount && asset.max_savings_on_amount > 0.01 ? (
+                        {asset.max_savings_on_amount !== null &&
+                        asset.max_savings_on_amount > minVisibleSavings ? (
                           <span className="font-bold text-white">
                             {"SAVE " + fmtMoney(asset.max_savings_on_amount, convert)}
                           </span>
@@ -810,7 +843,7 @@ export default function RwaTerminal() {
                     </div>
 
                     {detail.asset.max_savings_on_amount !== null &&
-                      detail.asset.max_savings_on_amount > 0.01 && (
+                      detail.asset.max_savings_on_amount > minVisibleSavings && (
                         <div className="border border-[#FF0022] bg-[#FF0022]/10 px-3 py-2 text-right font-mono">
                           <div className="text-[10px] uppercase text-zinc-300">
                             1:1 SAVINGS VS HIGHEST WRAPPER
@@ -962,7 +995,7 @@ export default function RwaTerminal() {
                             <span>{"MCAP: " + fmtMoney(w.market_cap, convert)}</span>
                             {!w.unit_mismatch &&
                               w.savings_vs_worst !== null &&
-                              w.savings_vs_worst > 0.01 && (
+                              w.savings_vs_worst > minVisibleSavings && (
                                 <span className="text-white">
                                   {"SAVES " + fmtMoney(w.savings_vs_worst, convert)}
                                 </span>
